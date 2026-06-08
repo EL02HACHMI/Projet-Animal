@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+!assets/
+!assets/images/
+!assets/images/*.svg
+!assets/images/*.jpg
+!assets/images/*.png
+!assets/images/ATTRIBUTIONS.md
