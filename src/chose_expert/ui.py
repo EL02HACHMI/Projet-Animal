@@ -17,7 +17,13 @@ from PyQt6.QtWidgets import (
 )
 
 from .engine import infer_chose, missing_conditions, useful_unknown_attributes
-from .knowledge_base import ATTRIBUTE_LABELS
+from .engine import (
+    backward_unknown_attributes,
+    infer_backward,
+    infer_mixed,
+    mixed_unknown_attributes,
+)
+from .knowledge_base import ATTRIBUTE_LABELS, RULES
 
 
 ASSET_DIR = Path(__file__).resolve().parents[2] / "assets" / "images"
@@ -44,6 +50,26 @@ class ExpertWindow(QMainWindow):
             "Reponds aux questions utiles par groupes de trois, puis laisse le moteur deduire la chose."
         )
         subtitle.setObjectName("Subtitle")
+
+        controls = QHBoxLayout()
+        mode_label = QLabel("Mode de raisonnement")
+        self.mode_combo = QComboBox()
+        self.mode_combo.addItem("Chainage avant", "avant")
+        self.mode_combo.addItem("Chainage arriere", "arriere")
+        self.mode_combo.addItem("Chainage mixte", "mixte")
+        self.mode_combo.currentIndexChanged.connect(self.on_mode_changed)
+
+        self.target_label = QLabel("Hypothese")
+        self.target_combo = QComboBox()
+        for rule in RULES:
+            self.target_combo.addItem(rule.conclusion, rule.conclusion)
+        self.target_combo.currentIndexChanged.connect(self.on_mode_changed)
+
+        controls.addWidget(mode_label)
+        controls.addWidget(self.mode_combo)
+        controls.addWidget(self.target_label)
+        controls.addWidget(self.target_combo)
+        controls.addStretch(1)
 
         self.progress_label = QLabel()
         self.progress_label.setObjectName("Progress")
@@ -88,6 +114,7 @@ class ExpertWindow(QMainWindow):
         layout.setSpacing(16)
         layout.addWidget(title)
         layout.addWidget(subtitle)
+        layout.addLayout(controls)
         layout.addWidget(self.progress_label)
         layout.addWidget(self.question_card)
         layout.addLayout(buttons)
@@ -196,6 +223,8 @@ class ExpertWindow(QMainWindow):
             """
         )
 
+        self.target_label.setVisible(False)
+        self.target_combo.setVisible(False)
         self.refresh_question_card(animated=False)
 
     def on_next(self) -> None:
@@ -214,7 +243,7 @@ class ExpertWindow(QMainWindow):
         for key, combo in self.current_inputs.items():
             self.facts[key] = combo.currentData()
 
-        result = infer_chose(self.facts)
+        result = self.evaluate_result()
         self.trace.setPlainText(self._format_trace(result))
         if result.chose:
             self.result_label.setText(f"Resultat : {result.chose}")
@@ -225,7 +254,7 @@ class ExpertWindow(QMainWindow):
             self.result_label.setText("Resultat : aucune chose deduite pour le moment")
             self.step += 1
 
-        self.refresh_question_card(animated=True)
+        self.refresh_question_card(animated=False)
 
     def on_reset(self) -> None:
         self.facts.clear()
@@ -233,7 +262,41 @@ class ExpertWindow(QMainWindow):
         self.step = 1
         self.result_label.setText("Resultat : en attente")
         self.trace.clear()
-        self.refresh_question_card(animated=True)
+        self.refresh_question_card(animated=False)
+
+    def on_mode_changed(self) -> None:
+        if not hasattr(self, "target_combo"):
+            return
+        self.facts.clear()
+        self.current_inputs.clear()
+        self.step = 1
+        self.trace.clear()
+        self.result_label.setText("Resultat : en attente")
+        self.target_label.setVisible(self.current_mode() == "arriere")
+        self.target_combo.setVisible(self.current_mode() == "arriere")
+        self.refresh_question_card(animated=False)
+
+    def current_mode(self) -> str:
+        return self.mode_combo.currentData()
+
+    def selected_goal(self) -> str:
+        return self.target_combo.currentData()
+
+    def evaluate_result(self):
+        mode = self.current_mode()
+        if mode == "arriere":
+            return infer_backward(self.selected_goal(), self.facts)
+        if mode == "mixte":
+            return infer_mixed(self.facts)
+        return infer_chose(self.facts)
+
+    def next_question_keys(self) -> list[str]:
+        mode = self.current_mode()
+        if mode == "arriere":
+            return backward_unknown_attributes(self.selected_goal(), self.facts, limit=3)
+        if mode == "mixte":
+            return mixed_unknown_attributes(self.facts, limit=3)
+        return useful_unknown_attributes(self.facts, limit=3)
 
     def refresh_question_card(self, animated: bool) -> None:
         if animated:
@@ -295,8 +358,8 @@ class ExpertWindow(QMainWindow):
         self.clear_layout(self.question_layout)
         self.current_inputs = {}
 
-        result = infer_chose(self.facts)
-        next_questions = useful_unknown_attributes(self.facts, limit=3)
+        result = self.evaluate_result()
+        next_questions = self.next_question_keys()
 
         if result.chose:
             self.result_label.setText(f"Resultat : {result.chose}")
@@ -320,9 +383,16 @@ class ExpertWindow(QMainWindow):
 
         if not result.compatible_rules:
             self.add_card_title("Contradiction")
-            message = QLabel(
-                "Les reponses donnees ne correspondent a aucune regle de la base CHOSE."
-            )
+            if result.rejected_rule:
+                message_text = (
+                    f"L'hypothese {result.rejected_rule.conclusion} est rejetee : "
+                    "au moins une condition de sa regle est contredite."
+                )
+            else:
+                message_text = (
+                    "Les reponses donnees ne correspondent a aucune regle de la base CHOSE."
+                )
+            message = QLabel(message_text)
             message.setObjectName("QuestionText")
             message.setWordWrap(True)
             self.question_layout.addWidget(message)
@@ -331,10 +401,20 @@ class ExpertWindow(QMainWindow):
             return
 
         self.next_button.setEnabled(True)
+        mode_text = {
+            "avant": "Chainage avant",
+            "arriere": "Chainage arriere",
+            "mixte": "Chainage mixte",
+        }[self.current_mode()]
         self.progress_label.setText(
-            f"Etape {self.step} - {len(result.compatible_rules)} conclusion(s) encore possible(s)"
+            f"{mode_text} - Etape {self.step} - {len(result.compatible_rules)} conclusion(s) encore possible(s)"
         )
-        self.add_card_title(f"Questions utiles - groupe {self.step}")
+        if self.current_mode() == "arriere":
+            self.add_card_title(f"Hypothese : {self.selected_goal()}")
+        elif self.current_mode() == "mixte" and result.target_rule:
+            self.add_card_title(f"Hypothese testee : {result.target_rule.conclusion}")
+        else:
+            self.add_card_title(f"Questions utiles - groupe {self.step}")
 
         for key in next_questions:
             row = QHBoxLayout()
@@ -414,7 +494,7 @@ class ExpertWindow(QMainWindow):
         return scaled.copy(x, y, width, height)
 
     def update_guidance(self) -> None:
-        result = infer_chose(self.facts)
+        result = self.evaluate_result()
         if result.chose:
             self.guidance_label.setText(
                 f"Conclusion trouvee : {result.chose}. La trace du raisonnement est affichee."
@@ -433,13 +513,30 @@ class ExpertWindow(QMainWindow):
             possible += ", ..."
         questions = [
             ATTRIBUTE_LABELS[key].replace(" ?", "")
-            for key in useful_unknown_attributes(self.facts, limit=3)
+            for key in self.next_question_keys()
         ]
-        self.guidance_label.setText(
-            "Prochain groupe : "
-            + " ; ".join(questions)
-            + f". Conclusions possibles : {possible}."
-        )
+        if self.current_mode() == "arriere":
+            self.guidance_label.setText(
+                "Chainage arriere : on part de l'hypothese "
+                + self.selected_goal()
+                + " et on verifie ses conditions. Questions : "
+                + " ; ".join(questions)
+                + "."
+            )
+        elif self.current_mode() == "mixte" and result.target_rule:
+            self.guidance_label.setText(
+                "Chainage mixte : filtrage avant puis verification de l'hypothese "
+                + result.target_rule.conclusion
+                + ". Questions : "
+                + " ; ".join(questions)
+                + f". Conclusions possibles : {possible}."
+            )
+        else:
+            self.guidance_label.setText(
+                "Prochain groupe : "
+                + " ; ".join(questions)
+                + f". Conclusions possibles : {possible}."
+            )
 
     def clear_layout(self, layout: QVBoxLayout) -> None:
         while layout.count():
@@ -455,7 +552,12 @@ class ExpertWindow(QMainWindow):
         return self.question_card.pos().__class__(x_value, 0)
 
     def _format_trace(self, result) -> str:
-        lines = ["Faits connus :"]
+        mode_labels = {
+            "avant": "Chainage avant",
+            "arriere": "Chainage arriere",
+            "mixte": "Chainage mixte",
+        }
+        lines = [f"Mode : {mode_labels.get(result.mode, result.mode)}", "", "Faits connus :"]
         if result.facts:
             for key, value in result.facts.items():
                 lines.append(f"- {ATTRIBUTE_LABELS[key]} {'Oui' if value else 'Non'}")
@@ -463,7 +565,17 @@ class ExpertWindow(QMainWindow):
             lines.append("- Aucun fait renseigne.")
 
         lines.append("")
-        lines.append("Chainage avant :")
+        lines.append(f"{mode_labels.get(result.mode, result.mode)} :")
+        if result.mode == "arriere" and result.target_rule:
+            lines.append(f"- Hypothese testee : {result.target_rule.conclusion}")
+        if result.mode == "mixte":
+            lines.append(
+                f"- Phase avant : {len(result.compatible_rules)} regle(s) compatible(s)."
+            )
+            if result.target_rule:
+                lines.append(
+                    f"- Phase arriere : verification de l'hypothese {result.target_rule.conclusion}."
+                )
         if result.fired_rules:
             for rule in result.fired_rules:
                 conditions = " ET ".join(
@@ -473,9 +585,26 @@ class ExpertWindow(QMainWindow):
                 lines.append(
                     f"- {rule.rule_id} : SI {conditions} ALORS chose = {rule.conclusion}"
                 )
+        elif result.rejected_rule:
+            conditions = " ET ".join(
+                f"{'' if value else 'non '}{key}"
+                for key, value in result.rejected_rule.conditions.items()
+            )
+            lines.append(
+                f"- Hypothese rejetee : {result.rejected_rule.rule_id} exige {conditions}."
+            )
         else:
             lines.append("- Aucune regle complete ne correspond encore aux faits fournis.")
-            if result.compatible_rules:
+            if result.target_rule:
+                missing = missing_conditions(result.target_rule, result.facts)
+                missing_text = ", ".join(
+                    f"{ATTRIBUTE_LABELS[key]} = {'Oui' if value else 'Non'}"
+                    for key, value in missing.items()
+                )
+                lines.append(
+                    f"- Conditions restantes pour {result.target_rule.conclusion} : {missing_text}"
+                )
+            elif result.compatible_rules:
                 lines.append("")
                 lines.append("Regles encore possibles :")
                 for rule in result.compatible_rules[:5]:

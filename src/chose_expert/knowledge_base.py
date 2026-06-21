@@ -125,3 +125,4 @@ RULES = [
 
 
 RULES_BY_ID = {rule.rule_id: rule for rule in RULES}
+RULES_BY_CONCLUSION = {rule.conclusion: rule for rule in RULES}

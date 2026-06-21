@@ -52,4 +52,4 @@ SI vivant ET vole ET plume ET non marin ALORS chose = aigle
 ...
 ```
 
-Le moteur applique un chainage avant avec `durable-rules`. L'interface guide la consultation par groupes de trois questions utiles maximum, avec une animation de transition entre les groupes. Quand une conclusion est trouvee, une photo locale de la chose deduite est affichee.
+Le moteur propose trois modes de raisonnement : chainage avant, chainage arriere et chainage mixte. L'interface guide la consultation par groupes de trois questions utiles maximum, avec une animation de transition entre les groupes. Quand une conclusion est trouvee, une photo locale de la chose deduite est affichee.

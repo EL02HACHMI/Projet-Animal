@@ -4,7 +4,7 @@ from uuid import uuid4
 from durable.engine import MessageNotHandledException
 from durable.lang import m, post, ruleset, when_all
 
-from .knowledge_base import ATTRIBUTES, RULES, RULES_BY_ID, Rule
+from .knowledge_base import ATTRIBUTES, RULES, RULES_BY_CONCLUSION, RULES_BY_ID, Rule
 
 
 _ATTRIBUTE_KEYS = {attribute.key for attribute in ATTRIBUTES}
@@ -33,6 +33,9 @@ class InferenceResult:
     chose: str | None
     fired_rules: list[Rule]
     compatible_rules: list[Rule]
+    mode: str = "avant"
+    target_rule: Rule | None = None
+    rejected_rule: Rule | None = None
 
 
 def _remember_result(context, rule_id: str) -> None:
@@ -114,6 +117,67 @@ def infer_chose(raw_facts: dict[str, bool | None]) -> InferenceResult:
         chose=chose,
         fired_rules=fired_rules,
         compatible_rules=compatible_rules,
+        mode="avant",
+    )
+
+
+def infer_backward(goal: str, raw_facts: dict[str, bool | None]) -> InferenceResult:
+    facts = _clean_facts(raw_facts)
+    target_rule = RULES_BY_CONCLUSION[goal]
+
+    if _rule_has_conflict(target_rule, facts):
+        return InferenceResult(
+            facts=facts,
+            chose=None,
+            fired_rules=[],
+            compatible_rules=[],
+            mode="arriere",
+            target_rule=target_rule,
+            rejected_rule=target_rule,
+        )
+
+    if not missing_conditions(target_rule, facts):
+        return InferenceResult(
+            facts=facts,
+            chose=target_rule.conclusion,
+            fired_rules=[target_rule],
+            compatible_rules=[target_rule],
+            mode="arriere",
+            target_rule=target_rule,
+        )
+
+    return InferenceResult(
+        facts=facts,
+        chose=None,
+        fired_rules=[],
+        compatible_rules=[target_rule],
+        mode="arriere",
+        target_rule=target_rule,
+    )
+
+
+def infer_mixed(raw_facts: dict[str, bool | None]) -> InferenceResult:
+    facts = _clean_facts(raw_facts)
+    forward_result = infer_chose(facts)
+    if forward_result.chose:
+        return InferenceResult(
+            facts=forward_result.facts,
+            chose=forward_result.chose,
+            fired_rules=forward_result.fired_rules,
+            compatible_rules=forward_result.compatible_rules,
+            mode="mixte",
+            target_rule=forward_result.fired_rules[0],
+        )
+
+    compatible_rules = _find_compatible_rules(facts)
+    target_rule = _best_mixed_target(compatible_rules, facts) if facts else None
+    return InferenceResult(
+        facts=facts,
+        chose=None,
+        fired_rules=[],
+        compatible_rules=compatible_rules,
+        mode="mixte",
+        target_rule=target_rule,
     )
 
 
@@ -137,6 +201,31 @@ def useful_unknown_attributes(
     return [key for key in _QUESTION_PRIORITY if key in useful_keys][:limit]
 
 
+def backward_unknown_attributes(
+    goal: str, raw_facts: dict[str, bool | None], limit: int = 3
+) -> list[str]:
+    facts = _clean_facts(raw_facts)
+    rule = RULES_BY_CONCLUSION[goal]
+    if _rule_has_conflict(rule, facts):
+        return []
+
+    missing_keys = set(missing_conditions(rule, facts))
+    return [key for key in _QUESTION_PRIORITY if key in missing_keys][:limit]
+
+
+def mixed_unknown_attributes(
+    raw_facts: dict[str, bool | None], limit: int = 3
+) -> list[str]:
+    result = infer_mixed(raw_facts)
+    if not result.facts:
+        return useful_unknown_attributes(raw_facts, limit=limit)
+    if not result.target_rule or result.chose:
+        return []
+
+    missing_keys = set(missing_conditions(result.target_rule, result.facts))
+    return [key for key in _QUESTION_PRIORITY if key in missing_keys][:limit]
+
+
 def _clean_facts(raw_facts: dict[str, bool | None]) -> dict[str, bool]:
     return {
         key: value
@@ -148,13 +237,26 @@ def _clean_facts(raw_facts: dict[str, bool | None]) -> dict[str, bool]:
 def _find_compatible_rules(facts: dict[str, bool]) -> list[Rule]:
     compatible_rules = []
     for rule in RULES:
-        has_conflict = any(
-            facts.get(key) is not None and facts[key] != expected_value
-            for key, expected_value in rule.conditions.items()
-        )
-        if not has_conflict:
+        if not _rule_has_conflict(rule, facts):
             compatible_rules.append(rule)
     return compatible_rules
+
+
+def _rule_has_conflict(rule: Rule, facts: dict[str, bool]) -> bool:
+    return any(
+        facts.get(key) is not None and facts[key] != expected_value
+        for key, expected_value in rule.conditions.items()
+    )
+
+
+def _best_mixed_target(rules: list[Rule], facts: dict[str, bool]) -> Rule | None:
+    if not rules:
+        return None
+
+    return min(
+        rules,
+        key=lambda rule: (len(missing_conditions(rule, facts)), RULES.index(rule)),
+    )
 
 
 def _run_durable_rules(facts: dict[str, bool]) -> list[str]:

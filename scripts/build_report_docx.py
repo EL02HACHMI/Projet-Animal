@@ -82,7 +82,7 @@ def build_report():
 
     subtitle = document.add_paragraph()
     subtitle.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    subtitle.add_run("Base directe - Chainage avant avec durable-rules").italic = True
+    subtitle.add_run("Base directe - Chainages avant, arriere et mixte").italic = True
 
     add_heading(document, "1. Introduction")
     document.add_paragraph(
@@ -91,9 +91,9 @@ def build_report():
         "base CHOSE dans sa version directe."
     )
     document.add_paragraph(
-        "Le raisonnement utilise est le chainage avant : le systeme part des faits "
-        "fournis par l'utilisateur, compare ces faits aux conditions des regles, "
-        "puis deduit la conclusion lorsque toutes les conditions sont verifiees."
+        "Le projet implemente trois modes de raisonnement : le chainage avant, "
+        "le chainage arriere et le chainage mixte. Le systeme peut donc partir "
+        "des faits, partir d'une hypothese, ou combiner ces deux strategies."
     )
 
     add_heading(document, "2. Environnement technique")
@@ -135,14 +135,13 @@ def build_report():
     add_heading(document, "5. Regles utilisees")
     add_table(document, ["Regle", "Conditions", "Conclusion"], RULES)
 
-    add_heading(document, "6. Fonctionnement du chainage avant")
+    add_heading(document, "6. Fonctionnement des chainages")
     add_bullets(
         document,
         [
-            "L'utilisateur renseigne les faits connus dans l'interface.",
-            "Le moteur envoie ces faits au ruleset durable-rules.",
-            "Une regle se declenche lorsque toutes ses conditions sont satisfaites.",
-            "La conclusion de la regle devient la chose deduite.",
+            "Chainage avant : l'utilisateur donne des faits, puis le moteur declenche les regles satisfaites.",
+            "Chainage arriere : l'utilisateur choisit une hypothese, puis le systeme verifie les conditions de sa regle.",
+            "Chainage mixte : le systeme filtre d'abord les regles compatibles, puis verifie une hypothese restante.",
         ],
     )
     document.add_paragraph(
@@ -176,7 +175,10 @@ def build_report():
         "mouette, aigle, moustique, mouche, chat, chien, elephant, girafe, "
         "trottinette, ballon, voiture, train, armoire, chaise et verre."
     )
-    document.add_paragraph("Resultat des tests : 3 passed.")
+    document.add_paragraph(
+        "Les tests verifient aussi le chainage arriere et le chainage mixte."
+    )
+    document.add_paragraph("Resultat des tests : 6 passed.")
 
     add_heading(document, "9. Limites et ameliorations possibles")
     add_bullets(
@@ -184,7 +186,6 @@ def build_report():
         [
             "Le systeme ne gere pas encore les reponses incertaines.",
             "La base de connaissances est fixe dans le code Python.",
-            "Un chainage arriere ou mixte pourrait enrichir le raisonnement.",
             "Les regles pourraient etre chargees depuis un fichier JSON ou CSV.",
             "La trace de consultation pourrait etre exportee en PDF ou texte.",
         ],
@@ -194,8 +195,9 @@ def build_report():
     document.add_paragraph(
         "Le projet realise un systeme expert fonctionnel base sur la base CHOSE "
         "directe. Il utilise Python 3.10, durable-rules pour l'inference, PyQt6 "
-        "pour l'interface et pytest pour la validation. Le chainage avant permet "
-        "de deduire correctement la chose correspondant aux faits fournis."
+        "pour l'interface et pytest pour la validation. Les chainages avant, "
+        "arriere et mixte permettent de deduire ou verifier une chose selon "
+        "plusieurs strategies."
     )
 
     document.save(REPORT_PATH)

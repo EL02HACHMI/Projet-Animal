@@ -7,7 +7,7 @@ Ce projet est une application Python qui realise un petit systeme expert. L'util
 Le projet contient trois grandes parties :
 
 - la base de connaissances, qui contient les caracteristiques et les regles ;
-- le moteur d'inference, qui applique les regles ;
+- le moteur d'inference, qui applique les regles en chainage avant, arriere ou mixte ;
 - l'interface graphique, qui permet a l'utilisateur de repondre aux questions.
 
 ## 2. Organisation generale des dossiers
@@ -385,7 +385,7 @@ La conclusion `chat` est ensuite retrouvee grace a `RULES_BY_ID`.
 def infer_chose(raw_facts: dict[str, bool | None]) -> InferenceResult:
 ```
 
-C'est la fonction principale du moteur.
+C'est la fonction principale du **chainage avant**.
 
 Elle prend en entree des faits, par exemple :
 
@@ -405,6 +405,37 @@ Puis elle :
 3. envoie les faits a `durable-rules` avec `_run_durable_rules` ;
 4. recupere la conclusion ;
 5. retourne un objet `InferenceResult`.
+
+### Fonction `infer_backward`
+
+```python
+def infer_backward(goal: str, raw_facts: dict[str, bool | None]) -> InferenceResult:
+```
+
+Cette fonction realise le **chainage arriere**. Elle part d'une hypothese, par exemple `chat`, puis elle cherche la regle qui conclut `chat`.
+
+Ensuite, elle verifie les conditions de cette regle avec les faits connus.
+
+Trois cas sont possibles :
+
+- toutes les conditions sont vraies : l'hypothese est prouvee ;
+- une condition est fausse : l'hypothese est rejetee ;
+- certaines conditions manquent : le systeme doit poser d'autres questions.
+
+### Fonction `infer_mixed`
+
+```python
+def infer_mixed(raw_facts: dict[str, bool | None]) -> InferenceResult:
+```
+
+Cette fonction realise le **chainage mixte**.
+
+Elle fonctionne en deux phases :
+
+1. phase avant : elle filtre les regles compatibles avec les faits connus ;
+2. phase arriere : elle choisit une hypothese restante et verifie les conditions manquantes.
+
+Le chainage mixte est donc un compromis entre le chainage avant et le chainage arriere.
 
 ### Fonction `missing_conditions`
 
@@ -438,7 +469,7 @@ alors il manque :
 
 Cette fonction sert a l'interface graphique.
 
-Elle choisit les prochaines questions utiles a afficher, avec une limite de 3 questions.
+Elle choisit les prochaines questions utiles a afficher en chainage avant, avec une limite de 3 questions.
 
 ```python
 return [key for key in _QUESTION_PRIORITY if key in useful_keys][:limit]
@@ -470,6 +501,14 @@ Si l'utilisateur dit :
 
 les regles d'objets non vivants sont eliminees.
 
+### Fonctions `backward_unknown_attributes` et `mixed_unknown_attributes`
+
+Ces deux fonctions servent a choisir les questions visibles dans l'interface.
+
+`backward_unknown_attributes` choisit les conditions manquantes pour verifier une hypothese.
+
+`mixed_unknown_attributes` choisit les questions du chainage mixte : au debut, il filtre comme le chainage avant ; ensuite, il pose les questions necessaires pour verifier une hypothese.
+
 ### Fonction `_run_durable_rules`
 
 Cette fonction envoie les faits au moteur `durable-rules`.
@@ -485,6 +524,14 @@ Si aucune regle n'est declenchee, `durable-rules` peut lever une exception `Mess
 Ce fichier contient l'interface graphique.
 
 Il utilise PyQt6, une bibliotheque qui permet de creer des fenetres, boutons, textes, listes deroulantes et animations.
+
+L'interface contient un choix de mode :
+
+- `Chainage avant` ;
+- `Chainage arriere` ;
+- `Chainage mixte`.
+
+En chainage arriere, l'utilisateur choisit aussi une hypothese a verifier, par exemple `chat`.
 
 ### Imports principaux
 
@@ -553,6 +600,8 @@ self.animation = None
 
 `self.step` indique le numero du groupe de questions.
 
+Les listes deroulantes `self.mode_combo` et `self.target_combo` servent a choisir le type de chainage et l'hypothese du chainage arriere.
+
 ### Methode `on_next`
 
 Cette methode est appelee quand l'utilisateur clique sur `Suivant`.
@@ -593,6 +642,18 @@ Le fichier contient trois methodes importantes pour l'animation :
 `fade_in_after_rebuild` reconstruit le panneau et le fait reapparaitre avec un glissement.
 
 `shake_card` fait bouger le panneau de gauche a droite quand l'utilisateur oublie de repondre.
+
+### Methodes `current_mode`, `selected_goal` et `evaluate_result`
+
+`current_mode` lit le mode choisi dans l'interface.
+
+`selected_goal` lit l'hypothese choisie pour le chainage arriere.
+
+`evaluate_result` appelle la bonne fonction du moteur selon le mode :
+
+- `infer_chose` pour le chainage avant ;
+- `infer_backward` pour le chainage arriere ;
+- `infer_mixed` pour le chainage mixte.
 
 ### Methode `populate_question_card`
 
@@ -737,6 +798,14 @@ renvoie :
 ["vivant", "vole", "roule"]
 ```
 
+### Tests du chainage arriere et mixte
+
+Le fichier teste aussi que :
+
+- `infer_backward("chat", faits)` prouve bien l'hypothese quand les faits correspondent a R5 ;
+- `infer_backward("chat", faits)` rejette l'hypothese si une condition contredit R5 ;
+- `infer_mixed` commence par filtrer les regles, puis choisit une hypothese a verifier.
+
 ## 10. Dossier `assets/images`
 
 Ce dossier contient les photos affichees dans l'interface.
@@ -803,9 +872,9 @@ Voici le chemin complet d'une consultation :
 4. L'interface affiche jusqu'a 3 questions utiles.
 5. L'utilisateur repond puis clique sur `Suivant`.
 6. `on_next` ajoute les reponses dans `self.facts`.
-7. `infer_chose` envoie les faits au moteur `durable-rules`.
-8. Si une regle est declenchee, le moteur renvoie une conclusion.
-9. L'interface affiche le resultat, la trace et la photo correspondante.
+7. Selon le mode choisi, l'interface appelle `infer_chose`, `infer_backward` ou `infer_mixed`.
+8. Le moteur renvoie une conclusion, une hypothese a verifier ou une contradiction.
+9. L'interface affiche le resultat, la trace et la photo correspondante si une conclusion est trouvee.
 
 ## 14. Exemple complet : deduction du chat
 
@@ -903,7 +972,7 @@ Dans ce projet, `True` signifie oui et `False` signifie non.
 Le projet est organise de maniere classique :
 
 - `knowledge_base.py` contient les donnees du systeme expert ;
-- `engine.py` contient le raisonnement ;
+- `engine.py` contient les trois raisonnements : avant, arriere et mixte ;
 - `ui.py` contient l'interface ;
 - `main.py` lance le programme ;
 - `tests/test_engine.py` verifie que les deductions sont correctes.

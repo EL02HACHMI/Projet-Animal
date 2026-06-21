@@ -4,7 +4,7 @@
 
 Ce mini-projet consiste a realiser un systeme expert capable de deduire une chose a partir d'une base de connaissances. La base choisie est la base **CHOSE** dans sa version directe, ou chaque regle associe directement un ensemble de faits a une conclusion.
 
-L'objectif principal est de mettre en oeuvre un raisonnement par **chainage avant** : le systeme part des faits connus fournis par l'utilisateur, compare ces faits aux conditions des regles, puis deduit la chose correspondante lorsqu'une regle est satisfaite.
+L'objectif principal est de mettre en oeuvre un raisonnement par **chainage avant**, puis de completer le systeme avec un **chainage arriere** et un **chainage mixte**. Le systeme peut donc partir des faits pour aller vers une conclusion, partir d'une hypothese pour verifier ses conditions, ou combiner les deux approches.
 
 ## 2. Environnement technique
 
@@ -64,7 +64,7 @@ Les attributs utilises sont :
 | R14 | non vivant ET non roule ET meuble ET non pour ranger | chaise |
 | R15 | non vivant ET non roule ET non meuble | verre |
 
-## 6. Fonctionnement du chainage avant
+## 6. Fonctionnement des chainages
 
 Le chainage avant fonctionne en trois etapes :
 
@@ -82,6 +82,10 @@ Conclusion : chose = chat
 
 L'application affiche aussi la trace du raisonnement, c'est-a-dire les faits connus et la regle qui a permis d'obtenir la conclusion.
 
+Le chainage arriere part d'une hypothese choisie par l'utilisateur, par exemple `chat`. Le systeme recupere la regle qui conclut `chat`, puis pose uniquement les questions necessaires pour verifier cette hypothese. Si une condition est contredite, l'hypothese est rejetee.
+
+Le chainage mixte commence par une phase de chainage avant pour filtrer les regles compatibles avec les faits deja connus. Ensuite, il choisit une hypothese parmi les conclusions restantes et la verifie comme en chainage arriere.
+
 ## 7. Interface graphique
 
 L'interface PyQt6 permet de repondre aux questions par `Oui`, `Non` ou `Inconnu`. Elle guide l'utilisateur par groupes de trois questions utiles maximum. Apres validation d'un groupe, le systeme calcule les regles encore compatibles et affiche le groupe suivant avec une animation de transition. Quand une conclusion est trouvee, une photo locale associee a la chose deduite est affichee.
@@ -96,14 +100,14 @@ Boutons disponibles :
 
 ## 8. Resultats obtenus
 
-Les tests automatiques verifient que chaque combinaison de faits declenche la bonne regle. Les 15 conclusions attendues sont correctement deduites :
+Les tests automatiques verifient que chaque combinaison de faits declenche la bonne regle. Les 15 conclusions attendues sont correctement deduites. Les tests verifient aussi le chainage arriere et le chainage mixte :
 
 `mouette`, `aigle`, `moustique`, `mouche`, `chat`, `chien`, `elephant`, `girafe`, `trottinette`, `ballon`, `voiture`, `train`, `armoire`, `chaise`, `verre`.
 
 Resultat des tests :
 
 ```text
-3 passed
+6 passed
 ```
 
 ## 9. Limites
@@ -120,7 +124,6 @@ Le systeme actuel presente quelques limites :
 Plusieurs ameliorations peuvent etre ajoutees :
 
 - charger les regles depuis un fichier JSON ou CSV ;
-- ajouter un chainage mixte ou un chainage arriere ;
 - gerer des degres de certitude ;
 - enrichir la base CHOSE avec plus d'objets ;
 - exporter la consultation sous forme de fichier texte ou PDF ;
@@ -128,4 +131,4 @@ Plusieurs ameliorations peuvent etre ajoutees :
 
 ## 11. Conclusion
 
-Le projet realise un systeme expert fonctionnel base sur la base CHOSE directe. Il utilise Python 3.10, `durable-rules` pour le moteur de regles, PyQt6 pour l'interface et pytest pour la validation. Le raisonnement par chainage avant permet de deduire correctement une chose a partir des faits fournis par l'utilisateur.
+Le projet realise un systeme expert fonctionnel base sur la base CHOSE directe. Il utilise Python 3.10, `durable-rules` pour le moteur de regles, PyQt6 pour l'interface et pytest pour la validation. Les trois modes de raisonnement, avant, arriere et mixte, permettent de deduire ou verifier une chose selon plusieurs strategies.

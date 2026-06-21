@@ -7,7 +7,14 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from chose_expert.engine import infer_chose, useful_unknown_attributes
+from chose_expert.engine import (
+    backward_unknown_attributes,
+    infer_backward,
+    infer_chose,
+    infer_mixed,
+    mixed_unknown_attributes,
+    useful_unknown_attributes,
+)
 
 
 def test_all_direct_rules_infer_expected_chose():
@@ -61,3 +68,41 @@ def test_guided_question_order_follows_compatible_rules():
         "marin"
     ]
     assert useful_unknown_attributes({"vivant": False}) == ["roule", "jeu", "meuble"]
+
+
+def test_backward_chaining_proves_or_rejects_hypothesis():
+    proved = infer_backward(
+        "chat",
+        {"vivant": True, "vole": False, "domestique": True, "miaule": True},
+    )
+    rejected = infer_backward("chat", {"vivant": True, "vole": True})
+
+    assert proved.chose == "chat"
+    assert proved.fired_rules[0].rule_id == "R5"
+    assert rejected.chose is None
+    assert rejected.rejected_rule.rule_id == "R5"
+
+
+def test_backward_questions_follow_selected_hypothesis():
+    assert backward_unknown_attributes("chat", {}) == [
+        "vivant",
+        "vole",
+        "domestique",
+    ]
+    assert backward_unknown_attributes("chat", {"vivant": True, "vole": False}) == [
+        "domestique",
+        "miaule",
+    ]
+
+
+def test_mixed_chaining_filters_then_tests_best_hypothesis():
+    start = infer_mixed({})
+    partial = infer_mixed({"vivant": True, "vole": False})
+
+    assert start.target_rule is None
+    assert mixed_unknown_attributes({}) == ["vivant", "vole", "roule"]
+    assert partial.target_rule.conclusion == "chat"
+    assert mixed_unknown_attributes({"vivant": True, "vole": False}) == [
+        "domestique",
+        "miaule",
+    ]
